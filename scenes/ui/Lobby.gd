@@ -1,6 +1,7 @@
 extends Control
 
 const LOBBY_STAGE_SCENE := preload("res://scenes/lobby_3d/LobbyStage3D.tscn")
+const SETTINGS_POPUP_SCENE := preload("res://scenes/ui/SettingsPopup.tscn")
 const ROUND_OPTIONS := [5, 10, 15]
 const COIN_OPTIONS := [10, 15, 20]
 
@@ -13,6 +14,7 @@ var _slots_container: HBoxContainer
 var _ready_btn: Button
 var _start_btn: Button
 var _hint_label: Label
+var _settings_popup: CanvasLayer
 var _syncing_settings_ui: bool = false
 
 
@@ -20,7 +22,6 @@ func _ready() -> void:
 	theme = PartyTheme.get_theme()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 
-	# 3D Lobby Stage Background
 	var stage := LOBBY_STAGE_SCENE.instantiate()
 	stage.pan_camera = false
 	stage.show_demo_pawns = false
@@ -29,10 +30,19 @@ func _ready() -> void:
 
 	_build_ui()
 
+	_settings_popup = SETTINGS_POPUP_SCENE.instantiate()
+	add_child(_settings_popup)
+
 	GameState.players_updated.connect(_refresh_all)
 	GameState.settings_updated.connect(_refresh_settings_ui)
 	_refresh_all()
 	_refresh_settings_ui()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel") and is_instance_valid(_settings_popup):
+		_settings_popup.toggle_popup()
+		get_viewport().set_input_as_handled()
 
 
 func _build_ui() -> void:
@@ -40,17 +50,15 @@ func _build_ui() -> void:
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 20)
 	margin.add_theme_constant_override("margin_right", 20)
-	margin.add_theme_constant_override("margin_top", 14)
-	margin.add_theme_constant_override("margin_bottom", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
 	add_child(margin)
 
 	var root_vbox := VBoxContainer.new()
 	root_vbox.add_theme_constant_override("separation", 10)
 	margin.add_child(root_vbox)
 
-	# ==========================================================================
 	# TOP BAR
-	# ==========================================================================
 	var top_panel := PanelContainer.new()
 	root_vbox.add_child(top_panel)
 
@@ -59,12 +67,11 @@ func _build_ui() -> void:
 	top_panel.add_child(top_vbox)
 
 	var top_row := HBoxContainer.new()
-	top_row.add_theme_constant_override("separation", 16)
+	top_row.add_theme_constant_override("separation", 14)
 	top_vbox.add_child(top_row)
 
-	# Mode title
 	_mode_label = Label.new()
-	_mode_label.add_theme_font_size_override("font_size", 22)
+	_mode_label.add_theme_font_size_override("font_size", 21)
 	_mode_label.add_theme_color_override("font_color", Color("#FACC15"))
 	if GameState.play_mode == GameState.PlayMode.LOCAL_HOTSEAT:
 		_mode_label.text = "CHƠI CHUNG MÁY (LOCAL)"
@@ -78,7 +85,6 @@ func _build_ui() -> void:
 	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_row.add_child(top_spacer)
 
-	# Match Settings
 	var rounds_lbl := Label.new()
 	rounds_lbl.text = "Số vòng:"
 	top_row.add_child(rounds_lbl)
@@ -100,6 +106,12 @@ func _build_ui() -> void:
 	_coins_option.disabled = not NetworkManager.is_host()
 	_coins_option.item_selected.connect(_on_coins_selected)
 	top_row.add_child(_coins_option)
+
+	var settings_btn := Button.new()
+	settings_btn.text = "⚙ Cài Đặt"
+	PartyTheme.style_button(settings_btn, Color("#0F766E"), Color("#14B8A6"))
+	settings_btn.pressed.connect(func(): _settings_popup.open_popup())
+	top_row.add_child(settings_btn)
 
 	# Host Online IP Row
 	if GameState.play_mode == GameState.PlayMode.ONLINE_ENET and NetworkManager.is_host():
@@ -140,25 +152,19 @@ func _build_ui() -> void:
 		guide_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		ip_row.add_child(guide_lbl)
 
-	# ==========================================================================
-	# MIDDLE SPACER (Keeps 3D Pedestals & Pawns unobstructed!)
-	# ==========================================================================
+	# MIDDLE SPACER
 	var mid_spacer := Control.new()
 	mid_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mid_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_vbox.add_child(mid_spacer)
 
-	# ==========================================================================
 	# 4 PLAYER SLOT CARDS
-	# ==========================================================================
 	_slots_container = HBoxContainer.new()
 	_slots_container.add_theme_constant_override("separation", 12)
-	_slots_container.custom_minimum_size = Vector2(0, 195)
+	_slots_container.custom_minimum_size = Vector2(0, 255)
 	root_vbox.add_child(_slots_container)
 
-	# ==========================================================================
 	# BOTTOM ACTION BAR
-	# ==========================================================================
 	var bottom_panel := PanelContainer.new()
 	root_vbox.add_child(bottom_panel)
 
@@ -231,7 +237,7 @@ func _rebuild_slot_cards() -> void:
 		_slots_container.add_child(card)
 
 		var vb := VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 8)
+		vb.add_theme_constant_override("separation", 6)
 		card.add_child(vb)
 
 		if p.is_empty():
@@ -272,27 +278,29 @@ func _rebuild_slot_cards() -> void:
 				vb.add_child(wait_lbl)
 			continue
 
-		# Occupied Slot
 		var pid := int(p["id"])
 		var p_name := str(p["name"])
 		var color_idx := int(p["color_index"])
+		var hat_idx := int(p.get("hat_index", seat))
+		var hat_info := GameState.get_hat_perk(hat_idx)
 		var is_bot := bool(p["is_bot"])
 		var is_ready := bool(p["is_ready"])
 		var p_color := GameState.get_player_color(color_idx)
 
-		# Colored border matching player pawn
 		var card_sb := StyleBoxFlat.new()
-		card_sb.bg_color = Color(0.08, 0.12, 0.22, 0.88)
+		card_sb.bg_color = Color(0.06, 0.14, 0.25, 0.90)
 		card_sb.border_color = p_color
 		card_sb.set_border_width_all(3)
-		card_sb.set_corner_radius_all(12)
+		card_sb.set_corner_radius_all(14)
 		card_sb.content_margin_left = 10
 		card_sb.content_margin_right = 10
 		card_sb.content_margin_top = 8
 		card_sb.content_margin_bottom = 8
+		card_sb.shadow_color = Color(0, 0, 0, 0.35)
+		card_sb.shadow_size = 5
 		card.add_theme_stylebox_override("panel", card_sb)
 
-		# Top Badges Row
+		# Badges Row
 		var badge_row := HBoxContainer.new()
 		badge_row.add_theme_constant_override("separation", 6)
 		vb.add_child(badge_row)
@@ -332,39 +340,39 @@ func _rebuild_slot_cards() -> void:
 			name_edit.max_length = 20
 			name_edit.placeholder_text = "Tên..."
 			name_edit.text_submitted.connect(func(new_txt: String):
-				NetworkManager.request_update_profile(pid, new_txt, color_idx)
+				NetworkManager.request_update_profile(pid, new_txt, color_idx, hat_idx)
 			)
 			name_edit.focus_exited.connect(func():
 				if is_instance_valid(name_edit) and name_edit.text.strip_edges() != p_name:
-					NetworkManager.request_update_profile(pid, name_edit.text, color_idx)
+					NetworkManager.request_update_profile(pid, name_edit.text, color_idx, hat_idx)
 			)
 			vb.add_child(name_edit)
 		else:
 			var name_lbl := Label.new()
 			name_lbl.text = p_name
 			name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			name_lbl.add_theme_font_size_override("font_size", 18)
+			name_lbl.add_theme_font_size_override("font_size", 17)
 			vb.add_child(name_lbl)
 
-		# Color Selector Row (< [Color] >)
+		# Color Selector Row
 		var color_row := HBoxContainer.new()
 		color_row.add_theme_constant_override("separation", 6)
 		color_row.alignment = BoxContainer.ALIGNMENT_CENTER
 		vb.add_child(color_row)
 
-		var prev_btn := Button.new()
-		prev_btn.text = "<"
-		prev_btn.custom_minimum_size = Vector2(36, 30)
-		prev_btn.disabled = not can_edit
-		prev_btn.pressed.connect(func():
+		var prev_col_btn := Button.new()
+		prev_col_btn.text = "<"
+		prev_col_btn.custom_minimum_size = Vector2(32, 28)
+		prev_col_btn.disabled = not can_edit
+		prev_col_btn.pressed.connect(func():
 			var next_c := GameState.get_next_available_color(color_idx, -1, pid)
-			NetworkManager.request_update_profile(pid, p_name, next_c)
+			NetworkManager.request_update_profile(pid, p_name, next_c, hat_idx)
 		)
-		color_row.add_child(prev_btn)
+		color_row.add_child(prev_col_btn)
 
 		var swatch := ColorRect.new()
 		swatch.color = p_color
-		swatch.custom_minimum_size = Vector2(26, 26)
+		swatch.custom_minimum_size = Vector2(22, 22)
 		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		color_row.add_child(swatch)
 
@@ -372,18 +380,64 @@ func _rebuild_slot_cards() -> void:
 		col_name.text = GameState.PLAYER_COLOR_NAMES[color_idx]
 		col_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		col_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		col_name.add_theme_font_size_override("font_size", 14)
+		col_name.add_theme_font_size_override("font_size", 13)
 		color_row.add_child(col_name)
 
-		var next_btn := Button.new()
-		next_btn.text = ">"
-		next_btn.custom_minimum_size = Vector2(36, 30)
-		next_btn.disabled = not can_edit
-		next_btn.pressed.connect(func():
+		var next_col_btn := Button.new()
+		next_col_btn.text = ">"
+		next_col_btn.custom_minimum_size = Vector2(32, 28)
+		next_col_btn.disabled = not can_edit
+		next_col_btn.pressed.connect(func():
 			var next_c := GameState.get_next_available_color(color_idx, 1, pid)
-			NetworkManager.request_update_profile(pid, p_name, next_c)
+			NetworkManager.request_update_profile(pid, p_name, next_c, hat_idx)
 		)
-		color_row.add_child(next_btn)
+		color_row.add_child(next_col_btn)
+
+		# Hat Perk Selector Row (< Hat Name >)
+		var hat_row := HBoxContainer.new()
+		hat_row.add_theme_constant_override("separation", 6)
+		hat_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		vb.add_child(hat_row)
+
+		var prev_hat_btn := Button.new()
+		prev_hat_btn.text = "<"
+		prev_hat_btn.custom_minimum_size = Vector2(32, 28)
+		prev_hat_btn.disabled = not can_edit
+		PartyTheme.style_button(prev_hat_btn, Color("#4F46E5"), Color("#6366F1"))
+		prev_hat_btn.pressed.connect(func():
+			var next_h := posmod(hat_idx - 1, GameState.HAT_PERKS.size())
+			NetworkManager.request_update_profile(pid, p_name, color_idx, next_h)
+		)
+		hat_row.add_child(prev_hat_btn)
+
+		var hat_lbl := Label.new()
+		hat_lbl.text = str(hat_info["name"])
+		hat_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hat_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		hat_lbl.add_theme_font_size_override("font_size", 13)
+		hat_lbl.add_theme_color_override("font_color", Color("#FDE047"))
+		hat_row.add_child(hat_lbl)
+
+		var next_hat_btn := Button.new()
+		next_hat_btn.text = ">"
+		next_hat_btn.custom_minimum_size = Vector2(32, 28)
+		next_hat_btn.disabled = not can_edit
+		PartyTheme.style_button(next_hat_btn, Color("#4F46E5"), Color("#6366F1"))
+		next_hat_btn.pressed.connect(func():
+			var next_h := posmod(hat_idx + 1, GameState.HAT_PERKS.size())
+			NetworkManager.request_update_profile(pid, p_name, color_idx, next_h)
+		)
+		hat_row.add_child(next_hat_btn)
+
+		# Hat Perk Short Description
+		var perk_desc := Label.new()
+		perk_desc.text = str(hat_info["desc"])
+		perk_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		perk_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		perk_desc.add_theme_font_size_override("font_size", 11)
+		perk_desc.add_theme_color_override("font_color", Color("#BAE6FD"))
+		perk_desc.custom_minimum_size = Vector2(0, 32)
+		vb.add_child(perk_desc)
 
 		# Remove / Kick Button
 		var can_remove := false
@@ -398,7 +452,7 @@ func _rebuild_slot_cards() -> void:
 		if can_remove:
 			var rm_btn := Button.new()
 			rm_btn.text = remove_text
-			rm_btn.custom_minimum_size = Vector2(0, 30)
+			rm_btn.custom_minimum_size = Vector2(0, 28)
 			PartyTheme.style_button(rm_btn, Color("#991B1B"), Color("#DC2626"))
 			rm_btn.pressed.connect(func(): NetworkManager.host_remove_slot(pid))
 			vb.add_child(rm_btn)

@@ -30,9 +30,37 @@ const PLAYER_COLOR_NAMES: Array[String] = [
 	"Hồng",
 ]
 
+const HAT_PERKS: Array[Dictionary] = [
+	{
+		"id": "pirate",
+		"name": "Mũ Hải Tặc",
+		"desc": "Cướp hoặc đánh rơi xu đối thủ được thưởng thêm +2 Xu",
+		"model": "res://assets/models/hat_pirate.glb",
+	},
+	{
+		"id": "wizard",
+		"name": "Mũ Pháp Sư",
+		"desc": "Mang tối đa 4 vật phẩm thay vì 3",
+		"model": "res://assets/models/hat_wizard.glb",
+	},
+	{
+		"id": "engineer",
+		"name": "Mũ Công Binh",
+		"desc": "Thấy bóng mờ Mìn Ẩn & miễn nhiễm đẩy lùi 1 lần / 3 vòng",
+		"model": "res://assets/models/hat_engineer.glb",
+	},
+	{
+		"id": "jester",
+		"name": "Mũ Hề",
+		"desc": "Tung xúc xắc ra số 1 tự động thưởng bù +5 Xu",
+		"model": "res://assets/models/hat_jester.glb",
+	},
+]
+
 signal players_updated
 signal settings_updated
 signal match_started
+signal blood_moon_changed(is_blood_moon: bool)
 
 var play_mode: PlayMode = PlayMode.LOCAL_HOTSEAT
 var players: Dictionary = {} # { player_id (int): Dictionary }
@@ -42,6 +70,7 @@ var match_settings: Dictionary = {
 	"max_hp": 30,
 }
 var current_round: int = 1
+var is_blood_moon: bool = false
 var local_player_name: String = "Người chơi"
 var last_status_message: String = ""
 
@@ -66,18 +95,33 @@ func save_profile(new_name: String = "") -> void:
 	cfg.save(PROFILE_PATH)
 
 
-func create_player_dict(id: int, p_name: String, color_index: int, is_bot: bool, seat_index: int, is_ready: bool = false) -> Dictionary:
+func create_player_dict(
+	id: int,
+	p_name: String,
+	color_index: int,
+	is_bot: bool,
+	seat_index: int,
+	is_ready: bool = false,
+	hat_index: int = -1
+) -> Dictionary:
+	var clamped_seat := clampi(seat_index, 0, MAX_PLAYERS - 1)
+	var final_hat := clamped_seat % HAT_PERKS.size() if hat_index < 0 else clampi(hat_index, 0, HAT_PERKS.size() - 1)
 	return {
 		"id": id,
 		"name": p_name,
 		"color_index": clampi(color_index, 0, PLAYER_COLORS.size() - 1),
+		"hat_index": final_hat,
 		"is_bot": is_bot,
 		"is_ready": is_ready,
-		"seat_index": clampi(seat_index, 0, MAX_PLAYERS - 1),
+		"seat_index": clamped_seat,
 		"coins": int(match_settings.get("starting_coins", 10)),
 		"trophies": 0,
 		"hp": int(match_settings.get("max_hp", 30)),
 	}
+
+
+func get_hat_perk(hat_index: int) -> Dictionary:
+	return HAT_PERKS[clampi(hat_index, 0, HAT_PERKS.size() - 1)]
 
 
 func reset_lobby_state() -> void:
@@ -88,12 +132,14 @@ func reset_lobby_state() -> void:
 		"max_hp": 30,
 	}
 	current_round = 1
+	is_blood_moon = false
 	players_updated.emit()
 	settings_updated.emit()
 
 
 func reset_match_stats() -> void:
 	current_round = 1
+	is_blood_moon = false
 	var start_coins := int(match_settings.get("starting_coins", 10))
 	var max_hp := int(match_settings.get("max_hp", 30))
 	for pid in players.keys():
@@ -101,6 +147,13 @@ func reset_match_stats() -> void:
 		players[pid]["trophies"] = 0
 		players[pid]["hp"] = max_hp
 	players_updated.emit()
+
+
+func set_blood_moon(enabled: bool) -> void:
+	if is_blood_moon == enabled:
+		return
+	is_blood_moon = enabled
+	blood_moon_changed.emit(is_blood_moon)
 
 
 func apply_synced_state(new_players: Dictionary, new_settings: Dictionary) -> void:

@@ -1,0 +1,83 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scripts/board/BoardMapSunnyArchipelago.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://assets/models/island_terrain.glb" id="2_island"]
+[ext_resource type="PackedScene" path="res://assets/models/wood_bridge.glb" id="3_bridge"]
+[ext_resource type="PackedScene" path="res://assets/models/totem_statue.glb" id="4_totem"]
+[ext_resource type="PackedScene" path="res://assets/models/shop_tent.glb" id="5_shop"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_arch"]
+sky_top_color = Color(0.16, 0.6, 0.96, 1)
+sky_horizon_color = Color(0.7, 0.9, 1, 1)
+ground_bottom_color = Color(0.06, 0.3, 0.56, 1)
+ground_horizon_color = Color(0.28, 0.72, 0.92, 1)
+sun_angle_max = 26.0
+
+[sub_resource type="Sky" id="Sky_arch"]
+sky_material = SubResource("ProceduralSkyMaterial_arch")
+
+[sub_resource type="Environment" id="Environment_arch"]
+background_mode = 2
+sky = SubResource("Sky_arch")
+ambient_light_source = 3
+ambient_light_sky_contribution = 0.75
+tonemap_mode = 2
+fog_enabled = true
+fog_light_color = Color(0.72, 0.9, 0.98, 1)
+fog_density = 0.0028
+
+[node name="BoardMap_SunnyArchipelago" type="Node3D"]
+script = ExtResource("1_script")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_arch")
+
+[node name="KeyLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.848048, -0.354534, 0.393923, 0, 0.743145, 0.669131, -0.529919, -0.567455, 0.630223, 12, 18, 14)
+light_color = Color(1, 0.96, 0.86, 1)
+light_energy = 1.32
+shadow_enabled = true
+shadow_blur = 1.5
+
+[node name="FillLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(-0.766044, -0.219846, -0.604023, 0, 0.939693, -0.34202, 0.642788, -0.262003, -0.719846, -12, 10, -10)
+light_color = Color(0.68, 0.88, 1, 1)
+light_energy = 0.38
+shadow_enabled = false
+
+[node name="IslandTerrain" parent="." instance=ExtResource("2_island")]
+
+[node name="BridgeSouth" parent="." instance=ExtResource("3_bridge")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.8, 0, 3.6)
+
+[node name="BridgeNorth" parent="." instance=ExtResource("3_bridge")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.8, 0, -3.6)
+
+[node name="TotemStatue" parent="." instance=ExtResource("4_totem")]
+transform = Transform3D(-1, 0, -8.74228e-08, 0, 1, 0, 8.74228e-08, 0, -1, -2, 1.32, 0)
+
+[node name="ShopTent" parent="." instance=ExtResource("5_shop")]
+transform = Transform3D(0.642788, 0, 0.766044, 0, 1, 0, -0.766044, 0, 0.642788, 4.1, 0, -2.4)
+
+[node name="TilesRoot" type="Node3D" parent="."]
+
+[node name="PropsRoot" type="Node3D" parent="."]
+
+[node name="PawnsRoot" type="Node3D" parent="."]
+
+[node name="MultiMeshRoot" type="Node3D" parent="."]
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.777146, 0.62932, 0, -0.62932, 0.777146, 3, 18, 21)
+fov = 45.0
+far = 260.0
+
+[node name="CanvasLayer" type="CanvasLayer" parent="."]
+
+[node name="HUDRoot" type="Control" parent="CanvasLayer"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2

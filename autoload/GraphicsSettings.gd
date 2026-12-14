@@ -19,6 +19,7 @@ signal settings_changed
 var quality_preset: QualityPreset = QualityPreset.MEDIUM
 var fullscreen_borderless: bool = false
 var vsync_enabled: bool = true
+var show_fps_overlay: bool = true
 
 var _active_env: Environment = null
 
@@ -35,6 +36,7 @@ func load_settings() -> void:
 		quality_preset = clampi(q, QualityPreset.LOW, QualityPreset.HIGH) as QualityPreset
 		fullscreen_borderless = bool(cfg.get_value("graphics", "fullscreen_borderless", false))
 		vsync_enabled = bool(cfg.get_value("graphics", "vsync_enabled", true))
+		show_fps_overlay = bool(cfg.get_value("graphics", "show_fps_overlay", true))
 
 
 func save_settings() -> void:
@@ -42,7 +44,14 @@ func save_settings() -> void:
 	cfg.set_value("graphics", "quality_preset", int(quality_preset))
 	cfg.set_value("graphics", "fullscreen_borderless", fullscreen_borderless)
 	cfg.set_value("graphics", "vsync_enabled", vsync_enabled)
+	cfg.set_value("graphics", "show_fps_overlay", show_fps_overlay)
 	cfg.save(CONFIG_PATH)
+
+
+func set_show_fps_overlay(enabled: bool) -> void:
+	show_fps_overlay = enabled
+	save_settings()
+	settings_changed.emit()
 
 
 func set_quality_preset(preset: QualityPreset) -> void:

@@ -1,8 +1,10 @@
 extends Control
 
 const LOBBY_STAGE_SCENE := preload("res://scenes/lobby_3d/LobbyStage3D.tscn")
+const SETTINGS_POPUP_SCENE := preload("res://scenes/ui/SettingsPopup.tscn")
 
 var _name_input: LineEdit
+var _settings_popup: CanvasLayer
 var _host_port_input: LineEdit
 var _join_ip_input: LineEdit
 var _join_port_input: LineEdit
@@ -26,6 +28,9 @@ func _ready() -> void:
 	move_child(stage, 0)
 
 	_build_ui()
+
+	_settings_popup = SETTINGS_POPUP_SCENE.instantiate()
+	add_child(_settings_popup)
 
 	NetworkManager.connection_succeeded.connect(_on_connection_succeeded)
 	NetworkManager.connection_failed.connect(_on_connection_failed)
@@ -170,7 +175,16 @@ func _build_ui() -> void:
 	btn_join_go.pressed.connect(_on_confirm_join)
 	_join_panel.add_child(btn_join_go)
 
-	# 4. Quit Game
+	# 4. Graphics Settings
+	var btn_settings := Button.new()
+	btn_settings.text = "⚙ Cài Đặt Đồ Họa"
+	btn_settings.custom_minimum_size = Vector2(0, 40)
+	PartyTheme.style_button(btn_settings, Color("#0F766E"), Color("#14B8A6"))
+	btn_settings.pressed.connect(func(): _settings_popup.open_popup())
+	vbox.add_child(btn_settings)
+	_main_buttons.append(btn_settings)
+
+	# 5. Quit Game
 	var btn_quit := Button.new()
 	btn_quit.text = "Thoát game"
 	btn_quit.custom_minimum_size = Vector2(0, 40)

@@ -5,7 +5,7 @@ const MAX_CLIENTS := 3
 
 const MAIN_MENU_SCENE := "res://scenes/ui/MainMenu.tscn"
 const LOBBY_SCENE := "res://scenes/ui/Lobby.tscn"
-const BOARD_SCENE := "res://scenes/game/BoardPlaceholder.tscn"
+const BOARD_SCENE := "res://scenes/game/BoardMap_SunnyArchipelago.tscn"
 
 signal connection_succeeded
 signal connection_failed(reason: String)
@@ -65,8 +65,8 @@ func start_local_mode() -> void:
 	if p1_name.is_empty():
 		p1_name = "Người chơi 1"
 
-	GameState.players[1] = GameState.create_player_dict(1, p1_name, 0, false, 0, true)
-	GameState.players[2] = GameState.create_player_dict(2, "Người chơi 2", 1, false, 1, true)
+	GameState.players[1] = GameState.create_player_dict(1, p1_name, 0, false, 0, true, 0)
+	GameState.players[2] = GameState.create_player_dict(2, "Người chơi 2", 1, false, 1, true, 1)
 	GameState.players_updated.emit()
 	GameState.settings_updated.emit()
 
@@ -92,7 +92,7 @@ func host_game(port: int, host_name: String) -> Error:
 		clean_name = "Chủ phòng"
 	clean_name = clean_name.substr(0, 20)
 
-	GameState.players[1] = GameState.create_player_dict(1, clean_name, 0, false, 0, false)
+	GameState.players[1] = GameState.create_player_dict(1, clean_name, 0, false, 0, false, 0)
 	GameState.players_updated.emit()
 	GameState.settings_updated.emit()
 	return OK
@@ -138,15 +138,12 @@ func get_local_ipv4_list() -> Array[String]:
 	var ips: Array[String] = []
 	for addr in IP.get_local_addresses():
 		var ip_str := str(addr)
-		# Only IPv4 (no colons)
 		if ":" in ip_str:
 			continue
-		# Skip loopback and link-local APIPA
 		if ip_str == "127.0.0.1" or ip_str.begins_with("127.") or ip_str.begins_with("169.254."):
 			continue
 		if not ips.has(ip_str):
 			ips.append(ip_str)
-	# Sort so Radmin (26.x), Tailscale (100.x), and LAN (192.168.x) appear neatly
 	ips.sort()
 	return ips
 
@@ -155,12 +152,12 @@ func get_local_ipv4_list() -> Array[String]:
 # PUBLIC ACTIONS (CALLED BY UI)
 # ==============================================================================
 
-func request_update_profile(target_player_id: int, new_name: String, color_index: int) -> void:
+func request_update_profile(target_player_id: int, new_name: String, color_index: int, hat_index: int = -1) -> void:
 	var clean_name := new_name.strip_edges().substr(0, 20)
 	if GameState.play_mode == GameState.PlayMode.LOCAL_HOTSEAT:
-		_apply_profile_update(target_player_id, clean_name, color_index)
+		_apply_profile_update(target_player_id, clean_name, color_index, hat_index)
 		return
-	rpc_request_update_profile.rpc_id(1, clean_name, color_index)
+	rpc_request_update_profile.rpc_id(1, clean_name, color_index, hat_index)
 
 
 func request_toggle_ready(target_player_id: int = -1) -> void:
@@ -183,7 +180,7 @@ func local_add_human() -> void:
 	_next_local_human_id += 1
 	var color_idx := GameState.get_first_free_color()
 	var label := "Người chơi %d" % (seat + 1)
-	GameState.players[new_id] = GameState.create_player_dict(new_id, label, color_idx, false, seat, true)
+	GameState.players[new_id] = GameState.create_player_dict(new_id, label, color_idx, false, seat, true, seat)
 	GameState.players_updated.emit()
 
 
@@ -196,8 +193,9 @@ func host_add_bot() -> void:
 	var bot_id := _next_bot_id
 	_next_bot_id -= 1
 	var color_idx := GameState.get_first_free_color()
+	var random_hat := randi() % GameState.HAT_PERKS.size()
 	var bot_name := "Bot %d" % (absi(bot_id))
-	GameState.players[bot_id] = GameState.create_player_dict(bot_id, bot_name, color_idx, true, seat, true)
+	GameState.players[bot_id] = GameState.create_player_dict(bot_id, bot_name, color_idx, true, seat, true, random_hat)
 	_broadcast_lobby_state()
 
 
@@ -213,7 +211,6 @@ func host_remove_slot(player_id: int) -> void:
 		GameState.players_updated.emit()
 		return
 
-	# Online Host: cannot kick self (id == 1)
 	if player_id == 1:
 		return
 	var p: Dictionary = GameState.players[player_id]
@@ -240,7 +237,6 @@ func host_update_settings(new_settings: Dictionary) -> void:
 		return
 	for k in new_settings.keys():
 		GameState.match_settings[k] = new_settings[k]
-	# Sync starting coins & max hp preview on player dicts
 	var start_coins := int(GameState.match_settings.get("starting_coins", 10))
 	var max_hp := int(GameState.match_settings.get("max_hp", 30))
 	for pid in GameState.players.keys():
@@ -275,7 +271,6 @@ func host_return_to_lobby() -> void:
 	if GameState.play_mode == GameState.PlayMode.LOCAL_HOTSEAT:
 		get_tree().change_scene_to_file(LOBBY_SCENE)
 		return
-	# Reset ready state for human players when returning to lobby
 	for pid in GameState.players.keys():
 		if not bool(GameState.players[pid].get("is_bot", false)):
 			GameState.players[pid]["is_ready"] = false
@@ -292,11 +287,18 @@ func request_test_ping() -> void:
 	rpc_request_test_ping.rpc_id(1)
 
 
+func request_toggle_blood_moon() -> void:
+	if GameState.play_mode == GameState.PlayMode.LOCAL_HOTSEAT:
+		GameState.set_blood_moon(not GameState.is_blood_moon)
+		return
+	rpc_request_toggle_blood_moon.rpc_id(1)
+
+
 # ==============================================================================
 # INTERNAL HOST HELPERS
 # ==============================================================================
 
-func _apply_profile_update(player_id: int, new_name: String, requested_color: int) -> void:
+func _apply_profile_update(player_id: int, new_name: String, requested_color: int, requested_hat: int) -> void:
 	if not GameState.players.has(player_id):
 		return
 	var p: Dictionary = GameState.players[player_id]
@@ -309,6 +311,9 @@ func _apply_profile_update(player_id: int, new_name: String, requested_color: in
 			p["color_index"] = clamped_color
 		else:
 			p["color_index"] = GameState.get_next_available_color(clamped_color, 1, player_id)
+
+	if requested_hat >= 0:
+		p["hat_index"] = clampi(requested_hat, 0, GameState.HAT_PERKS.size() - 1)
 
 	GameState.players[player_id] = p
 	_broadcast_lobby_state()
@@ -341,7 +346,6 @@ func rpc_request_register_player(player_name: String) -> void:
 
 	var seat := GameState.get_first_free_seat()
 	if seat == -1:
-		# Room is full (for example occupied by bots) -> disconnect newcomer
 		if sender_id != 1 and peer != null:
 			peer.disconnect_peer(sender_id, false)
 		return
@@ -350,18 +354,18 @@ func rpc_request_register_player(player_name: String) -> void:
 	if clean_name.is_empty():
 		clean_name = "Người chơi %d" % (seat + 1)
 	var color_idx := GameState.get_first_free_color(sender_id)
-	GameState.players[sender_id] = GameState.create_player_dict(sender_id, clean_name, color_idx, false, seat, false)
+	GameState.players[sender_id] = GameState.create_player_dict(sender_id, clean_name, color_idx, false, seat, false, seat)
 	_broadcast_lobby_state()
 
 
 @rpc("any_peer", "call_local", "reliable")
-func rpc_request_update_profile(new_name: String, color_index: int) -> void:
+func rpc_request_update_profile(new_name: String, color_index: int, hat_index: int = -1) -> void:
 	if not multiplayer.is_server():
 		return
 	var sender_id := multiplayer.get_remote_sender_id()
 	if sender_id == 0:
 		sender_id = 1
-	_apply_profile_update(sender_id, new_name.strip_edges().substr(0, 20), color_index)
+	_apply_profile_update(sender_id, new_name.strip_edges().substr(0, 20), color_index, hat_index)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -414,12 +418,27 @@ func rpc_sync_test_ping(new_count: int, last_sender_name: String) -> void:
 	ping_counter_updated.emit(sync_ping_count, sync_ping_last_sender)
 
 
+@rpc("any_peer", "call_local", "reliable")
+func rpc_request_toggle_blood_moon() -> void:
+	if not multiplayer.is_server():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id == 0:
+		sender_id = 1
+	var next_state := not GameState.is_blood_moon
+	rpc_sync_blood_moon.rpc(next_state)
+
+
+@rpc("authority", "call_local", "reliable")
+func rpc_sync_blood_moon(enabled: bool) -> void:
+	GameState.set_blood_moon(enabled)
+
+
 # ==============================================================================
 # MULTIPLAYER SIGNALS
 # ==============================================================================
 
 func _on_peer_connected(_id: int) -> void:
-	# Wait for client to send rpc_request_register_player with its name
 	pass
 
 
