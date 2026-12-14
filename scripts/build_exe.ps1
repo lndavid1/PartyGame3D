@@ -2,11 +2,12 @@
 <#
 .SYNOPSIS
     Full release pipeline for Party Royale 3D:
-    [1/5] Godot headless import & script/resource validation
-    [2/5] Export single-file builds/LATEST_PartyGame.exe (embed_pck=true)
-    [3/5] Git commit (if -CommitMsg provided and changes exist)
-    [4/5] Git push to origin/main (if -PushGitHub or remote origin exists)
-    [5/5] Upload builds/LATEST_PartyGame.exe to GitHub Release tag 'latest'
+    [1/6] Godot headless import & script/resource validation
+    [2/6] Export single-file builds/LATEST_PartyGame.exe (embed_pck=true)
+    [3/6] Automated EXE boot smoke-test (--quit-after 120, scan for 0 boot/script/resource errors)
+    [4/6] Git commit (if -CommitMsg provided and changes exist)
+    [5/6] Git push to origin/main (if -PushGitHub or remote origin exists)
+    [6/6] Upload builds/LATEST_PartyGame.exe to GitHub Release tag 'latest'
 #>
 param(
     [string]$CommitMsg = "",
@@ -69,9 +70,9 @@ $godotExe = Find-GodotExe
 Write-Host "Using Godot: $godotExe" -ForegroundColor Cyan
 
 # ==============================================================================
-# [1/5] Headless import & validation
+# [1/6] Headless import & validation
 # ==============================================================================
-Write-Host "`n[1/5] Running headless import & script check..." -ForegroundColor Yellow
+Write-Host "`n[1/6] Running headless import & script check..." -ForegroundColor Yellow
 $importLog = Join-Path $ProjectRoot "godot_import.log"
 $resImport = Invoke-GodotHeadless -GodotExe $godotExe -ArgsList @("--import", "--quit") -LogFile $importLog
 if ($resImport.LogText) {
@@ -88,9 +89,9 @@ if ($resImport.LogText -match "SCRIPT ERROR:|Parse Error:|Failed loading resourc
 Write-Host "  OK: 0 GDScript / resource errors." -ForegroundColor Green
 
 # ==============================================================================
-# [2/5] Export single-file Windows Desktop executable
+# [2/6] Export single-file Windows Desktop executable
 # ==============================================================================
-Write-Host "`n[2/5] Exporting builds/LATEST_PartyGame.exe..." -ForegroundColor Yellow
+Write-Host "`n[2/6] Exporting builds/LATEST_PartyGame.exe..." -ForegroundColor Yellow
 $buildsDir = Join-Path $ProjectRoot "builds"
 New-Item -ItemType Directory -Force -Path $buildsDir | Out-Null
 $outExe = Join-Path $buildsDir "LATEST_PartyGame.exe"
@@ -114,11 +115,41 @@ $sizeMB = [Math]::Round($fileInfo.Length / 1MB, 2)
 Write-Host "  OK: Exported $outExe ($sizeMB MB)" -ForegroundColor Green
 
 # ==============================================================================
-# [3/5] Git Commit
+# [3/6] Automated Exported EXE Boot Smoke-Test
+# ==============================================================================
+Write-Host "`n[3/6] Running automated EXE boot smoke-test (120 frames)..." -ForegroundColor Yellow
+$smokeLog = Join-Path $buildsDir "smoke_test.log"
+if (Test-Path $smokeLog) { Remove-Item $smokeLog -Force }
+
+$smokeProc = Start-Process -FilePath $outExe -ArgumentList @("--verbose", "--quit-after", "120", "--log-file", "`"$smokeLog`"") -Wait -PassThru
+$smokeText = ""
+if (Test-Path $smokeLog) {
+    $smokeText = Get-Content $smokeLog -Raw -ErrorAction SilentlyContinue
+}
+
+if ($smokeProc.ExitCode -ne 0) {
+    Write-Host $smokeText -ForegroundColor Red
+    throw "EXE smoke-test crashed with exit code $($smokeProc.ExitCode)!"
+}
+
+$errorMatches = Select-String -InputObject $smokeText -Pattern "SCRIPT ERROR:|Parse Error:|Failed loading resource|Can't load dependency|File not found|ERROR:" -AllMatches
+if ($errorMatches) {
+    Write-Host "  FAILED! Detected runtime errors during EXE boot:" -ForegroundColor Red
+    ($smokeText -split "`r?`n") | Where-Object { $_ -match "SCRIPT ERROR:|Parse Error:|Failed loading resource|Can't load dependency|File not found|ERROR:" } | ForEach-Object {
+        Write-Host "    $_" -ForegroundColor Red
+    }
+    throw "Exported EXE boot smoke-test FAILED! Fix errors before pushing."
+}
+
+Remove-Item $smokeLog -Force -ErrorAction SilentlyContinue
+Write-Host "  OK: Exported EXE booted 120 frames cleanly with 0 script/resource errors!" -ForegroundColor Green
+
+# ==============================================================================
+# [4/6] Git Commit
 # ==============================================================================
 $commitHash = ""
 if ($CommitMsg -ne "") {
-    Write-Host "`n[3/5] Committing changes to Git..." -ForegroundColor Yellow
+    Write-Host "`n[4/6] Committing changes to Git..." -ForegroundColor Yellow
     & git add -A
     $status = & git status --porcelain
     if ($status) {
@@ -130,11 +161,11 @@ if ($CommitMsg -ne "") {
         Write-Host "  INFO: No source changes to commit (HEAD: $commitHash)." -ForegroundColor DarkYellow
     }
 } else {
-    Write-Host "`n[3/5] Skipping Git commit (no -CommitMsg specified)." -ForegroundColor DarkYellow
+    Write-Host "`n[4/6] Skipping Git commit (no -CommitMsg specified)." -ForegroundColor DarkYellow
 }
 
 # ==============================================================================
-# [4/5] Git Push to GitHub (origin/main)
+# [5/6] Git Push to GitHub (origin/main)
 # ==============================================================================
 $prevPref = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
@@ -144,7 +175,7 @@ $ErrorActionPreference = $prevPref
 
 $shouldPush = $PushGitHub.IsPresent -or $hasOrigin
 if ($shouldPush) {
-    Write-Host "`n[4/5] Pushing source code to GitHub (origin/main)..." -ForegroundColor Yellow
+    Write-Host "`n[5/6] Pushing source code to GitHub (origin/main)..." -ForegroundColor Yellow
     if (-not $hasOrigin) {
         Write-Host "  SKIP: Remote 'origin' chua duoc cau hinh." -ForegroundColor DarkYellow
         Write-Host "  -> Hay dang nhap 'gh auth login' va chay 'scripts/connect_github.ps1' de ket noi GitHub." -ForegroundColor Cyan
@@ -153,18 +184,18 @@ if ($shouldPush) {
         Write-Host "  OK: Pushed to $originUrl (branch: main)" -ForegroundColor Green
     }
 } else {
-    Write-Host "`n[4/5] Skipping Git push." -ForegroundColor DarkYellow
+    Write-Host "`n[5/6] Skipping Git push." -ForegroundColor DarkYellow
 }
 
 # ==============================================================================
-# [5/5] Upload LATEST_PartyGame.exe to GitHub Releases (tag: latest)
+# [6/6] Upload LATEST_PartyGame.exe to GitHub Releases (tag: latest)
 # ==============================================================================
 if ($SkipRelease.IsPresent) {
-    Write-Host "`n[5/5] Skipping GitHub Release upload (-SkipRelease)." -ForegroundColor DarkYellow
+    Write-Host "`n[6/6] Skipping GitHub Release upload (-SkipRelease)." -ForegroundColor DarkYellow
 } elseif (-not $hasOrigin) {
-    Write-Host "`n[5/5] Skipping GitHub Release upload (no remote 'origin')." -ForegroundColor DarkYellow
+    Write-Host "`n[6/6] Skipping GitHub Release upload (no remote 'origin')." -ForegroundColor DarkYellow
 } else {
-    Write-Host "`n[5/5] Uploading builds/LATEST_PartyGame.exe to GitHub Release (tag: latest)..." -ForegroundColor Yellow
+    Write-Host "`n[6/6] Uploading builds/LATEST_PartyGame.exe to GitHub Release (tag: latest)..." -ForegroundColor Yellow
     $ghExe = Find-GhExe
     if (-not $ghExe) {
         Write-Host "  SKIP: GitHub CLI (gh) not found. Run scripts/setup_env.ps1." -ForegroundColor DarkYellow
