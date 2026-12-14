@@ -2,7 +2,7 @@ extends Control
 
 const LOBBY_STAGE_SCENE := preload("res://scenes/lobby_3d/LobbyStage3D.tscn")
 const SETTINGS_POPUP_SCENE := preload("res://scenes/ui/SettingsPopup.tscn")
-const ROUND_OPTIONS := [5, 10, 15]
+const ROUND_OPTIONS := [4, 5, 10, 15]
 const COIN_OPTIONS := [10, 15, 20]
 
 var _mode_label: Label
@@ -91,7 +91,10 @@ func _build_ui() -> void:
 
 	_rounds_option = OptionButton.new()
 	for r in ROUND_OPTIONS:
-		_rounds_option.add_item("%d vòng" % r, r)
+		if r == 4:
+			_rounds_option.add_item("4 vòng (Nhanh - Có Huyết Nguyệt)", r)
+		else:
+			_rounds_option.add_item("%d vòng" % r, r)
 	_rounds_option.disabled = not NetworkManager.is_host()
 	_rounds_option.item_selected.connect(_on_rounds_selected)
 	top_row.add_child(_rounds_option)

@@ -71,6 +71,10 @@ var match_settings: Dictionary = {
 }
 var current_round: int = 1
 var is_blood_moon: bool = false
+var in_match: bool = false
+var active_chest_tile_id: int = 9
+var final_rankings: Array = []
+var bonus_awards: Array = []
 var local_player_name: String = "Người chơi"
 var last_status_message: String = ""
 
@@ -106,6 +110,7 @@ func create_player_dict(
 ) -> Dictionary:
 	var clamped_seat := clampi(seat_index, 0, MAX_PLAYERS - 1)
 	var final_hat := clamped_seat % HAT_PERKS.size() if hat_index < 0 else clampi(hat_index, 0, HAT_PERKS.size() - 1)
+	var max_hp_val := int(match_settings.get("max_hp", 30))
 	return {
 		"id": id,
 		"name": p_name,
@@ -114,9 +119,20 @@ func create_player_dict(
 		"is_bot": is_bot,
 		"is_ready": is_ready,
 		"seat_index": clamped_seat,
+		"tile_id": 0,
 		"coins": int(match_settings.get("starting_coins", 10)),
 		"trophies": 0,
-		"hp": int(match_settings.get("max_hp", 30)),
+		"hp": max_hp_val,
+		"max_hp": max_hp_val,
+		"engineer_shield_cooldown": 0,
+		"stats": {
+			"steps_walked": 0,
+			"red_chaos_hits": 0,
+			"damage_dealt": 0,
+			"damage_taken": 0,
+			"duels_won": 0,
+			"minigames_won": 0,
+		},
 	}
 
 
@@ -133,6 +149,10 @@ func reset_lobby_state() -> void:
 	}
 	current_round = 1
 	is_blood_moon = false
+	in_match = false
+	active_chest_tile_id = 9
+	final_rankings.clear()
+	bonus_awards.clear()
 	players_updated.emit()
 	settings_updated.emit()
 
@@ -140,12 +160,27 @@ func reset_lobby_state() -> void:
 func reset_match_stats() -> void:
 	current_round = 1
 	is_blood_moon = false
+	in_match = true
+	active_chest_tile_id = 9
+	final_rankings.clear()
+	bonus_awards.clear()
 	var start_coins := int(match_settings.get("starting_coins", 10))
 	var max_hp := int(match_settings.get("max_hp", 30))
 	for pid in players.keys():
+		players[pid]["tile_id"] = 0
 		players[pid]["coins"] = start_coins
 		players[pid]["trophies"] = 0
 		players[pid]["hp"] = max_hp
+		players[pid]["max_hp"] = max_hp
+		players[pid]["engineer_shield_cooldown"] = 0
+		players[pid]["stats"] = {
+			"steps_walked": 0,
+			"red_chaos_hits": 0,
+			"damage_dealt": 0,
+			"damage_taken": 0,
+			"duels_won": 0,
+			"minigames_won": 0,
+		}
 	players_updated.emit()
 
 

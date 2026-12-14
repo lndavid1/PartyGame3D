@@ -71,13 +71,3 @@ transform = Transform3D(0.642788, 0, 0.766044, 0, 1, 0, -0.766044, 0, 0.642788, 
 transform = Transform3D(1, 0, 0, 0, 0.777146, 0.62932, 0, -0.62932, 0.777146, 3, 18, 21)
 fov = 45.0
 far = 260.0
-
-[node name="CanvasLayer" type="CanvasLayer" parent="."]
-
-[node name="HUDRoot" type="Control" parent="CanvasLayer"]
-layout_mode = 3
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2

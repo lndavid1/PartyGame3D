@@ -6,11 +6,13 @@ const MAX_CLIENTS := 3
 const MAIN_MENU_SCENE := "res://scenes/ui/MainMenu.tscn"
 const LOBBY_SCENE := "res://scenes/ui/Lobby.tscn"
 const BOARD_SCENE := "res://scenes/game/BoardMap_SunnyArchipelago.tscn"
+const PODIUM_SCENE := "res://scenes/game/PodiumAwards.tscn"
 
 signal connection_succeeded
 signal connection_failed(reason: String)
 signal server_disconnected_signal(reason: String)
 signal ping_counter_updated(new_count: int, last_sender_name: String)
+signal player_converted_to_bot(player_id: int)
 
 var peer: ENetMultiplayerPeer = null
 var host_port: int = DEFAULT_PORT
@@ -268,6 +270,7 @@ func host_start_match() -> bool:
 func host_return_to_lobby() -> void:
 	if not is_host():
 		return
+	GameState.in_match = false
 	if GameState.play_mode == GameState.PlayMode.LOCAL_HOTSEAT:
 		get_tree().change_scene_to_file(LOBBY_SCENE)
 		return
@@ -276,6 +279,17 @@ func host_return_to_lobby() -> void:
 			GameState.players[pid]["is_ready"] = false
 	_broadcast_lobby_state()
 	rpc_return_to_lobby.rpc()
+
+
+func host_load_podium(awards_data: Array, rankings_data: Array) -> void:
+	if not is_host():
+		return
+	GameState.bonus_awards = awards_data.duplicate(true)
+	GameState.final_rankings = rankings_data.duplicate(true)
+	if GameState.play_mode == GameState.PlayMode.LOCAL_HOTSEAT:
+		get_tree().change_scene_to_file(PODIUM_SCENE)
+		return
+	rpc_load_podium_scene.rpc(GameState.players, awards_data, rankings_data)
 
 
 func request_test_ping() -> void:
@@ -388,13 +402,23 @@ func rpc_sync_lobby_state(players_dict: Dictionary, settings_dict: Dictionary) -
 
 @rpc("authority", "call_local", "reliable")
 func rpc_load_game_scene() -> void:
+	GameState.in_match = true
 	GameState.match_started.emit()
 	get_tree().change_scene_to_file(BOARD_SCENE)
 
 
 @rpc("authority", "call_local", "reliable")
 func rpc_return_to_lobby() -> void:
+	GameState.in_match = false
 	get_tree().change_scene_to_file(LOBBY_SCENE)
+
+
+@rpc("authority", "call_local", "reliable")
+func rpc_load_podium_scene(players_dict: Dictionary, awards_data: Array, rankings_data: Array) -> void:
+	GameState.players = players_dict.duplicate(true)
+	GameState.bonus_awards = awards_data.duplicate(true)
+	GameState.final_rankings = rankings_data.duplicate(true)
+	get_tree().change_scene_to_file(PODIUM_SCENE)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -445,7 +469,17 @@ func _on_peer_connected(_id: int) -> void:
 func _on_peer_disconnected(id: int) -> void:
 	if not multiplayer.is_server():
 		return
-	if GameState.players.has(id):
+	if not GameState.players.has(id):
+		return
+	if GameState.in_match:
+		# Seamless Bot AI takeover so the match never deadlocks when a client drops!
+		GameState.players[id]["is_bot"] = true
+		var cur_name := str(GameState.players[id].get("name", "Player"))
+		if not cur_name.ends_with(" (Bot)"):
+			GameState.players[id]["name"] = cur_name + " (Bot)"
+		_broadcast_lobby_state()
+		player_converted_to_bot.emit(id)
+	else:
 		GameState.players.erase(id)
 		_broadcast_lobby_state()
 
