@@ -1,0 +1,25 @@
+# Godot 4+ specific ignores
+.godot/
+
+# Godot-specific ignores
+*.translation
+
+# Imported textures and samples (regenerated automatically)
+# Keeping *.import files is optional; ignoring temporary cache files
+*.tmp
+*.log
+
+# Build outputs (do not bloat Git with large executables)
+builds/*.exe
+builds/*.pck
+builds/*.dll
+builds/*.so
+builds/*.zip
+!builds/.gitkeep
+
+# Local downloaded tools
+tools/godot/
+
+# OS files
+.DS_Store
+Thumbs.db

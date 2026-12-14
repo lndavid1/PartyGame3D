@@ -1,0 +1,50 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scenes/game/BoardPlaceholder.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://assets/models/lobby_pedestal.glb" id="2_stage"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_board"]
+sky_top_color = Color(0.16, 0.56, 0.94, 1)
+sky_horizon_color = Color(0.70, 0.90, 1, 1)
+ground_bottom_color = Color(0.06, 0.32, 0.58, 1)
+ground_horizon_color = Color(0.30, 0.70, 0.92, 1)
+
+[sub_resource type="Sky" id="Sky_board"]
+sky_material = SubResource("ProceduralSkyMaterial_board")
+
+[sub_resource type="Environment" id="Environment_board"]
+background_mode = 2
+sky = SubResource("Sky_board")
+ambient_light_source = 3
+ambient_light_sky_contribution = 0.75
+tonemap_mode = 2
+
+[node name="BoardPlaceholder" type="Node3D"]
+script = ExtResource("1_script")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_board")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.848048, -0.354534, 0.393923, 0, 0.743145, 0.669131, -0.529919, -0.567455, 0.630223, 5, 8, 6)
+light_color = Color(1, 0.97, 0.90, 1)
+light_energy = 1.25
+shadow_enabled = true
+
+[node name="ArenaStage" parent="." instance=ExtResource("2_stage")]
+
+[node name="PawnContainer" type="Node3D" parent="."]
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.920505, 0.390731, 0, -0.390731, 0.920505, 0, 3.8, 7.6)
+fov = 44.0
+
+[node name="CanvasLayer" type="CanvasLayer" parent="."]
+
+[node name="HUDRoot" type="Control" parent="CanvasLayer"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
