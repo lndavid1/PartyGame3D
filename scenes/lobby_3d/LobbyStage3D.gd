@@ -20,6 +20,9 @@ var _cam_target: Vector3 = Vector3(0.0, 0.9, -0.4)
 
 
 func _ready() -> void:
+	var world_env := get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if world_env != null and world_env.environment != null:
+		GraphicsSettings.apply_to_environment(world_env.environment)
 	_base_cam_pos = camera.position
 	camera.look_at(_cam_target, Vector3.UP)
 	if not GameState.players_updated.is_connected(_refresh_pawns):

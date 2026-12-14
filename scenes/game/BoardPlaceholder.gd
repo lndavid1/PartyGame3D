@@ -15,6 +15,9 @@ var _bounce_energy: float = 0.0
 
 
 func _ready() -> void:
+	var world_env := get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if world_env != null and world_env.environment != null:
+		GraphicsSettings.apply_to_environment(world_env.environment)
 	hud_root.theme = PartyTheme.get_theme()
 	_build_hud()
 	_spawn_board_pawns()

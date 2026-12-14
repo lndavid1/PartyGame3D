@@ -19,6 +19,7 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 
 GameState="*res://autoload/GameState.gd"
 NetworkManager="*res://autoload/NetworkManager.gd"
+GraphicsSettings="*res://autoload/GraphicsSettings.gd"
 
 [display]
 

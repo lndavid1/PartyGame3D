@@ -1,8 +1,8 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Checks and sets up the Windows development environment for Party Royale 3D:
-    Git, uv/uvx, Blender, Godot 4, Godot Export Templates, and mcp-for-blender.
+    Checks and installs Windows development tools for Party Royale 3D:
+    Git, GitHub CLI (gh) + Auth status, uv/uvx, Blender, Godot 4 + Export Templates, mcp-for-blender.
 #>
 
 $ErrorActionPreference = "Stop"
@@ -13,17 +13,69 @@ Write-Host "  PARTY ROYALE 3D - ENVIRONMENT SETUP & CHECK" -ForegroundColor Cyan
 Write-Host "=====================================================" -ForegroundColor Cyan
 
 # 1. Check Git
-Write-Host "`n[1/5] Checking Git..." -ForegroundColor Yellow
+Write-Host "`n[1/6] Checking Git..." -ForegroundColor Yellow
 $gitCmd = Get-Command git -ErrorAction SilentlyContinue
 if ($gitCmd) {
     $gitVer = (& git --version)
     Write-Host "  OK: $gitVer ($($gitCmd.Source))" -ForegroundColor Green
 } else {
-    Write-Host "  MISSING: git not found in PATH." -ForegroundColor Red
+    Write-Host "  MISSING: git not found. Trying winget install..." -ForegroundColor DarkYellow
+    $winget = Get-Command winget -ErrorAction SilentlyContinue
+    if ($winget) {
+        & winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
+    } else {
+        Write-Host "  ERROR: Please install Git for Windows manually." -ForegroundColor Red
+    }
 }
 
-# 2. Check uv / uvx
-Write-Host "`n[2/5] Checking uv / uvx..." -ForegroundColor Yellow
+# 2. Check GitHub CLI (gh) + Auth Status
+Write-Host "`n[2/6] Checking GitHub CLI (gh)..." -ForegroundColor Yellow
+$ghExe = $null
+$ghCmd = Get-Command gh -ErrorAction SilentlyContinue
+if ($ghCmd) {
+    $ghExe = $ghCmd.Source
+} elseif (Test-Path "C:\Program Files\GitHub CLI\gh.exe") {
+    $ghExe = "C:\Program Files\GitHub CLI\gh.exe"
+}
+
+if (-not $ghExe) {
+    Write-Host "  MISSING: gh not found. Installing via winget (GitHub.cli)..." -ForegroundColor Yellow
+    $winget = Get-Command winget -ErrorAction SilentlyContinue
+    if ($winget) {
+        & winget install --id GitHub.cli -e --accept-source-agreements --accept-package-agreements
+        if (Test-Path "C:\Program Files\GitHub CLI\gh.exe") {
+            $ghExe = "C:\Program Files\GitHub CLI\gh.exe"
+        } else {
+            $ghCmd = Get-Command gh -ErrorAction SilentlyContinue
+            if ($ghCmd) { $ghExe = $ghCmd.Source }
+        }
+    }
+}
+
+$ghLoggedIn = $false
+if ($ghExe) {
+    $ghVer = (& $ghExe --version | Select-Object -First 1)
+    Write-Host "  OK: $ghVer ($ghExe)" -ForegroundColor Green
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $authOut = & $ghExe auth status 2>&1
+    $authExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevPref
+    if ($authExit -eq 0) {
+        $ghLoggedIn = $true
+        Write-Host "  OK: GitHub CLI authenticated!" -ForegroundColor Green
+    } else {
+        Write-Host "  WARN: GitHub CLI chua dang nhap!" -ForegroundColor DarkYellow
+        Write-Host "  -> Hay chay 1 lenh: gh auth login" -ForegroundColor Cyan
+        Write-Host "     (Chon: GitHub.com -> HTTPS -> Login with a web browser)" -ForegroundColor Cyan
+        Write-Host "  -> Sau do chay: powershell -ExecutionPolicy Bypass -File scripts/connect_github.ps1" -ForegroundColor Cyan
+    }
+} else {
+    Write-Host "  WARN: Could not install/locate gh automatically. Run: winget install --id GitHub.cli -e" -ForegroundColor DarkYellow
+}
+
+# 3. Check uv / uvx
+Write-Host "`n[3/6] Checking uv / uvx..." -ForegroundColor Yellow
 $uvCmd = Get-Command uv -ErrorAction SilentlyContinue
 $uvxCmd = Get-Command uvx -ErrorAction SilentlyContinue
 if (-not $uvCmd) {
@@ -38,13 +90,14 @@ if (-not $uvCmd) {
     }
 }
 if ($uvCmd) {
-    Write-Host "  OK: uv found at $($uvCmd.FullName)" -ForegroundColor Green
+    $uvPath = if ($uvCmd.Source) { $uvCmd.Source } else { $uvCmd.FullName }
+    Write-Host "  OK: uv found at $uvPath" -ForegroundColor Green
 } else {
     Write-Host "  WARN: uv/uvx not found. Install via: powershell -ExecutionPolicy ByPass -c `"irm https://astral.sh/uv/install.ps1 | iex`"" -ForegroundColor DarkYellow
 }
 
-# 3. Check Blender
-Write-Host "`n[3/5] Checking Blender..." -ForegroundColor Yellow
+# 4. Check Blender
+Write-Host "`n[4/6] Checking Blender..." -ForegroundColor Yellow
 $blenderExe = $null
 $blenderCmd = Get-Command blender -ErrorAction SilentlyContinue
 if ($blenderCmd) {
@@ -67,18 +120,15 @@ if ($blenderExe) {
     Write-Host "  MISSING: Blender not found. Please install Blender 4.x/5.x." -ForegroundColor Red
 }
 
-# 4. Check Godot 4
-Write-Host "`n[4/5] Checking Godot 4..." -ForegroundColor Yellow
+# 5. Check Godot 4
+Write-Host "`n[5/6] Checking Godot 4..." -ForegroundColor Yellow
 $godotExe = $null
 
-# Search order: tools/godot, PATH, C:\Godot, C:\Program Files\Godot*
 $localGodot = Get-ChildItem (Join-Path $ProjectRoot "tools\godot") -Filter "*console.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $localGodot) {
     $localGodot = Get-ChildItem (Join-Path $ProjectRoot "tools\godot") -Filter "Godot*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
 }
-if ($localGodot) {
-    $godotExe = $localGodot.FullName
-}
+if ($localGodot) { $godotExe = $localGodot.FullName }
 
 if (-not $godotExe) {
     foreach ($name in @("godot4", "godot", "godot_console")) {
@@ -88,10 +138,7 @@ if (-not $godotExe) {
 }
 
 if (-not $godotExe) {
-    $candidates = @(
-        "C:\Godot\Godot_console.exe",
-        "C:\Godot\Godot.exe"
-    )
+    $candidates = @("C:\Godot\Godot_console.exe", "C:\Godot\Godot.exe")
     $pfGodot = Get-ChildItem "C:\Program Files\Godot*" -Filter "Godot*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
     if ($pfGodot) { $candidates += $pfGodot }
     foreach ($c in $candidates) {
@@ -133,9 +180,7 @@ if ([string]::IsNullOrWhiteSpace($rawGodotVer)) {
 }
 Write-Host "  OK: Godot $rawGodotVer ($godotExe)" -ForegroundColor Green
 
-# Parse version for export templates (e.g., 4.4.1.stable.official.xxx -> 4.4.1.stable and tag 4.4.1-stable)
 $verParts = $rawGodotVer -split '\.'
-# Find index of 'stable' or 'rc' or 'beta'
 $flavorIdx = -1
 for ($i = 0; $i -lt $verParts.Length; $i++) {
     if ($verParts[$i] -match '^(stable|rc\d*|beta\d*|dev\d*)$') {
@@ -143,16 +188,14 @@ for ($i = 0; $i -lt $verParts.Length; $i++) {
         break
     }
 }
-if ($flavorIdx -lt 2) {
-    throw "Unable to parse Godot version string: $rawGodotVer"
-}
+if ($flavorIdx -lt 2) { throw "Unable to parse Godot version string: $rawGodotVer" }
 $numVer = ($verParts[0..($flavorIdx - 1)] -join '.')
 $flavor = $verParts[$flavorIdx]
 $templateFolderName = "$numVer.$flavor"
 $githubTag = "$numVer-$flavor"
 
-# 5. Check Export Templates
-Write-Host "`n[5/5] Checking Godot Export Templates ($templateFolderName)..." -ForegroundColor Yellow
+# 6. Check Export Templates
+Write-Host "`n[6/6] Checking Godot Export Templates ($templateFolderName)..." -ForegroundColor Yellow
 $templateDir = Join-Path $env:APPDATA "Godot\export_templates\$templateFolderName"
 $winReleaseTpl = Join-Path $templateDir "windows_release_x86_64.exe"
 
@@ -165,9 +208,7 @@ if (Test-Path $winReleaseTpl) {
     $tempZip = Join-Path $env:TEMP "Godot_v${githubTag}_export_templates.zip"
     $tempExtract = Join-Path $env:TEMP "godot_tpl_extract_$githubTag"
 
-    Write-Host "  Downloading from $tpzUrl ..." -ForegroundColor Cyan
     Invoke-WebRequest -Uri $tpzUrl -OutFile $tempZip -UseBasicParsing
-
     if (Test-Path $tempExtract) { Remove-Item $tempExtract -Recurse -Force }
     Expand-Archive -Path $tempZip -DestinationPath $tempExtract -Force
 
@@ -189,7 +230,7 @@ if (Test-Path $winReleaseTpl) {
     }
 }
 
-# Optional: Install mcp-for-blender addon if uvx is available
+# Bonus: mcp-for-blender
 Write-Host "`n[Bonus] Checking mcp-for-blender..." -ForegroundColor Yellow
 if ($uvxCmd) {
     try {
@@ -207,5 +248,6 @@ Write-Host "`n=====================================================" -Foreground
 Write-Host "  ENVIRONMENT CHECK COMPLETE" -ForegroundColor Green
 Write-Host "  Godot   : $rawGodotVer ($godotExe)"
 Write-Host "  Blender : $blenderExe"
+Write-Host "  GitHub  : $(if ($ghExe) { if ($ghLoggedIn) { 'Authenticated' } else { 'Installed (Not logged in)' } } else { 'Not installed' })"
 Write-Host "  Template: $templateDir"
 Write-Host "=====================================================" -ForegroundColor Cyan

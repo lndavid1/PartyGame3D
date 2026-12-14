@@ -1,11 +1,17 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Validates GDScript/resources via headless Godot import, builds single-file
-    builds/LATEST_PartyGame.exe, and optionally commits changes to Git.
+    Full release pipeline for Party Royale 3D:
+    [1/5] Godot headless import & script/resource validation
+    [2/5] Export single-file builds/LATEST_PartyGame.exe (embed_pck=true)
+    [3/5] Git commit (if -CommitMsg provided and changes exist)
+    [4/5] Git push to origin/main (if -PushGitHub or remote origin exists)
+    [5/5] Upload builds/LATEST_PartyGame.exe to GitHub Release tag 'latest'
 #>
 param(
-    [string]$CommitMsg = ""
+    [string]$CommitMsg = "",
+    [switch]$PushGitHub,
+    [switch]$SkipRelease
 )
 
 $ErrorActionPreference = "Stop"
@@ -33,6 +39,13 @@ function Find-GodotExe {
     throw "Godot 4 executable not found. Run scripts/setup_env.ps1 first."
 }
 
+function Find-GhExe {
+    $c = Get-Command gh -ErrorAction SilentlyContinue
+    if ($c) { return $c.Source }
+    if (Test-Path "C:\Program Files\GitHub CLI\gh.exe") { return "C:\Program Files\GitHub CLI\gh.exe" }
+    return $null
+}
+
 function Invoke-GodotHeadless {
     param(
         [string]$GodotExe,
@@ -55,8 +68,10 @@ function Invoke-GodotHeadless {
 $godotExe = Find-GodotExe
 Write-Host "Using Godot: $godotExe" -ForegroundColor Cyan
 
-# Step 1: Headless import & validation
-Write-Host "`n[1/3] Running headless import & script check..." -ForegroundColor Yellow
+# ==============================================================================
+# [1/5] Headless import & validation
+# ==============================================================================
+Write-Host "`n[1/5] Running headless import & script check..." -ForegroundColor Yellow
 $importLog = Join-Path $ProjectRoot "godot_import.log"
 $resImport = Invoke-GodotHeadless -GodotExe $godotExe -ArgsList @("--import", "--quit") -LogFile $importLog
 if ($resImport.LogText) {
@@ -72,8 +87,10 @@ if ($resImport.LogText -match "SCRIPT ERROR:|Parse Error:|Failed loading resourc
 }
 Write-Host "  OK: 0 GDScript / resource errors." -ForegroundColor Green
 
-# Step 2: Export single-file Windows Desktop executable
-Write-Host "`n[2/3] Exporting builds/LATEST_PartyGame.exe..." -ForegroundColor Yellow
+# ==============================================================================
+# [2/5] Export single-file Windows Desktop executable
+# ==============================================================================
+Write-Host "`n[2/5] Exporting builds/LATEST_PartyGame.exe..." -ForegroundColor Yellow
 $buildsDir = Join-Path $ProjectRoot "builds"
 New-Item -ItemType Directory -Force -Path $buildsDir | Out-Null
 $outExe = Join-Path $buildsDir "LATEST_PartyGame.exe"
@@ -96,20 +113,93 @@ $fileInfo = Get-Item $outExe
 $sizeMB = [Math]::Round($fileInfo.Length / 1MB, 2)
 Write-Host "  OK: Exported $outExe ($sizeMB MB)" -ForegroundColor Green
 
-# Step 3: Optional Git commit
+# ==============================================================================
+# [3/5] Git Commit
+# ==============================================================================
+$commitHash = ""
 if ($CommitMsg -ne "") {
-    Write-Host "`n[3/3] Committing changes to Git..." -ForegroundColor Yellow
+    Write-Host "`n[3/5] Committing changes to Git..." -ForegroundColor Yellow
     & git add -A
     $status = & git status --porcelain
     if ($status) {
         & git commit -m $CommitMsg
-        $hash = (& git rev-parse --short HEAD).Trim()
-        Write-Host "  OK: Committed as $hash" -ForegroundColor Green
+        $commitHash = (& git rev-parse --short HEAD).Trim()
+        Write-Host "  OK: Committed as $commitHash" -ForegroundColor Green
     } else {
-        Write-Host "  INFO: No changes to commit." -ForegroundColor DarkYellow
+        $commitHash = (& git rev-parse --short HEAD).Trim()
+        Write-Host "  INFO: No source changes to commit (HEAD: $commitHash)." -ForegroundColor DarkYellow
     }
 } else {
-    Write-Host "`n[3/3] Skipping Git commit (no -CommitMsg specified)." -ForegroundColor DarkYellow
+    Write-Host "`n[3/5] Skipping Git commit (no -CommitMsg specified)." -ForegroundColor DarkYellow
 }
 
-Write-Host "`nBUILD SUCCEEDED: $outExe ($sizeMB MB)" -ForegroundColor Green
+# ==============================================================================
+# [4/5] Git Push to GitHub (origin/main)
+# ==============================================================================
+$prevPref = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+$originUrl = (& git remote get-url origin 2>$null)
+$hasOrigin = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($originUrl))
+$ErrorActionPreference = $prevPref
+
+$shouldPush = $PushGitHub.IsPresent -or $hasOrigin
+if ($shouldPush) {
+    Write-Host "`n[4/5] Pushing source code to GitHub (origin/main)..." -ForegroundColor Yellow
+    if (-not $hasOrigin) {
+        Write-Host "  SKIP: Remote 'origin' chua duoc cau hinh." -ForegroundColor DarkYellow
+        Write-Host "  -> Hay dang nhap 'gh auth login' va chay 'scripts/connect_github.ps1' de ket noi GitHub." -ForegroundColor Cyan
+    } else {
+        & git push -u origin main
+        Write-Host "  OK: Pushed to $originUrl (branch: main)" -ForegroundColor Green
+    }
+} else {
+    Write-Host "`n[4/5] Skipping Git push." -ForegroundColor DarkYellow
+}
+
+# ==============================================================================
+# [5/5] Upload LATEST_PartyGame.exe to GitHub Releases (tag: latest)
+# ==============================================================================
+if ($SkipRelease.IsPresent) {
+    Write-Host "`n[5/5] Skipping GitHub Release upload (-SkipRelease)." -ForegroundColor DarkYellow
+} elseif (-not $hasOrigin) {
+    Write-Host "`n[5/5] Skipping GitHub Release upload (no remote 'origin')." -ForegroundColor DarkYellow
+} else {
+    Write-Host "`n[5/5] Uploading builds/LATEST_PartyGame.exe to GitHub Release (tag: latest)..." -ForegroundColor Yellow
+    $ghExe = Find-GhExe
+    if (-not $ghExe) {
+        Write-Host "  SKIP: GitHub CLI (gh) not found. Run scripts/setup_env.ps1." -ForegroundColor DarkYellow
+    } else {
+        $prevPref = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        & $ghExe auth status 2>&1 | Out-Null
+        $ghAuthOk = ($LASTEXITCODE -eq 0)
+        $ErrorActionPreference = $prevPref
+
+        if (-not $ghAuthOk) {
+            Write-Host "  SKIP: GitHub CLI chua dang nhap. Chay 'gh auth login' de tu dong upload Release." -ForegroundColor DarkYellow
+        } else {
+            $noteMsg = if ($CommitMsg -ne "") { $CommitMsg } else { "Auto release build" }
+            $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm"
+
+            $prevPref = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            & $ghExe release view latest 2>&1 | Out-Null
+            $releaseExists = ($LASTEXITCODE -eq 0)
+            $ErrorActionPreference = $prevPref
+
+            if (-not $releaseExists) {
+                & $ghExe release create latest $outExe --title "Latest Playable Build" --notes "Cap nhat luc ${timestamp}: $noteMsg"
+            } else {
+                & $ghExe release upload latest $outExe --clobber
+                & $ghExe release edit latest --notes "Cap nhat luc ${timestamp}: $noteMsg"
+            }
+
+            $repoUrl = (& $ghExe repo view --json url -q .url).Trim()
+            $directUrl = "$repoUrl/releases/download/latest/LATEST_PartyGame.exe"
+            Write-Host "  OK: Uploaded to GitHub Releases!" -ForegroundColor Green
+            Write-Host "  Direct Download URL: $directUrl" -ForegroundColor Cyan
+        }
+    }
+}
+
+Write-Host "`nBUILD PIPELINE COMPLETE: $outExe ($sizeMB MB)" -ForegroundColor Green
